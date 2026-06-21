@@ -1,0 +1,638 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+
+enum Role {
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum Plan {
+  FREE
+  PRO
+  ENTERPRISE
+}
+
+enum Channel {
+  CHAT
+  WHATSAPP
+  EMAIL
+  VOICE
+  SMS
+  PHONE
+}
+
+enum ConversationStatus {
+  ACTIVE
+  CLOSED
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+  SYSTEM
+  TOOL
+}
+
+enum IntegrationType {
+  CRM
+  ERP
+  INVOICING
+  COMMUNICATION
+}
+
+enum IntegrationStatus {
+  ACTIVE
+  PAUSED
+  ERROR
+}
+
+enum TaskStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum CallDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum VoiceCallStatus {
+  RINGING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  NO_ANSWER
+}
+
+enum Sentiment {
+  POSITIVE
+  NEUTRAL
+  NEGATIVE
+  MIXED
+}
+
+enum PhoneProvider {
+  VAPI
+  TWILIO
+}
+
+enum ApprovalType {
+  OUTBOUND_CALL
+  SMS
+  EMAIL
+  DATA_ACCESS
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum ContactType {
+  LEAD
+  CUSTOMER
+  VENDOR
+  PARTNER
+}
+
+enum UnifiedConversationStatus {
+  OPEN
+  WAITING_HUMAN
+  RESOLVED
+  SNOOZED
+}
+
+enum GoalMetric {
+  LEADS_QUALIFIED
+  CALLS_MADE
+  EMAILS_SENT
+  TASKS_COMPLETED
+  REVENUE_GENERATED
+  CUSTOM
+}
+
+enum GoalStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  FAILED
+}
+
+enum CampaignStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  COMPLETED
+  ARCHIVED
+}
+
+enum CampaignChannel {
+  EMAIL
+  WHATSAPP
+  VOICE
+  SMS
+}
+
+enum TriggerCondition {
+  ALWAYS
+  NO_REPLY
+  OPENED
+  CLICKED
+}
+
+enum CampaignExecutionStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  OPTED_OUT
+}
+
+enum StepExecutionStatus {
+  PENDING
+  SENT
+  DELIVERED
+  FAILED
+  SKIPPED
+}
+
+enum SyncDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum SyncStatus {
+  SUCCESS
+  PARTIAL
+  FAILED
+}
+
+// ============================================================
+// PHASE 1 - CORE MODELS
+// ============================================================
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  password  String
+  role      Role     @default(MEMBER)
+  orgId     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organization  Organization   @relation(fields: [orgId], references: [id])
+  conversations Conversation[]
+
+  @@index([orgId])
+  @@map("users")
+}
+
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  plan      Plan     @default(FREE)
+  createdAt DateTime @default(now())
+
+  users                 User[]
+  agents                Agent[]
+  integrations          Integration[]
+  tasks                 Task[]
+  voiceCalls            VoiceCall[]
+  phoneNumbers          PhoneNumber[]
+  pendingApprovals      PendingApproval[]
+  contacts              Contact[]
+  unifiedConversations  UnifiedConversation[]
+  whatsAppConversations WhatsAppConversation[]
+  agentGoals            AgentGoal[]
+  outboundCampaigns     OutboundCampaign[]
+
+  @@map("organizations")
+}
+
+model Agent {
+  id           String   @id @default(cuid())
+  name         String
+  description  String?
+  systemPrompt String
+  model        String   @default("gpt-4o-mini")
+  temperature  Float    @default(0.7)
+  tools        Json     @default("[]")
+  orgId        String
+  voiceId      String?
+  voiceConfig  Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  organization     Organization      @relation(fields: [orgId], references: [id])
+  conversations    Conversation[]
+  tasks            Task[]
+  voiceCalls       VoiceCall[]
+  pendingApprovals PendingApproval[]
+  agentGoals       AgentGoal[]
+
+  @@index([orgId])
+  @@map("agents")
+}
+
+model Conversation {
+  id                     String             @id @default(cuid())
+  agentId                String
+  userId                 String?
+  contactId              String?
+  unifiedConversationId  String?
+  channel                Channel            @default(CHAT)
+  status                 ConversationStatus @default(ACTIVE)
+  metadata               Json?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+
+  agent                Agent                @relation(fields: [agentId], references: [id])
+  user                 User?                @relation(fields: [userId], references: [id])
+  contact              Contact?             @relation(fields: [contactId], references: [id])
+  unifiedConversation  UnifiedConversation? @relation(fields: [unifiedConversationId], references: [id])
+  messages             Message[]
+
+  @@index([agentId])
+  @@index([userId])
+  @@index([contactId])
+  @@index([unifiedConversationId])
+  @@map("conversations")
+}
+
+model Message {
+  id             String      @id @default(cuid())
+  conversationId String
+  role           MessageRole
+  content        String?
+  toolName       String?
+  toolArgs       Json?
+  toolResult     Json?
+  tokens         Int?
+  cost           Float?
+  createdAt      DateTime    @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id])
+
+  @@index([conversationId])
+  @@map("messages")
+}
+
+model Integration {
+  id          String            @id @default(cuid())
+  orgId       String
+  provider    String
+  type        IntegrationType
+  credentials Json
+  config      Json?
+  status      IntegrationStatus @default(ACTIVE)
+  lastSyncAt  DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  organization Organization       @relation(fields: [orgId], references: [id])
+  syncLogs     IntegrationSyncLog[]
+
+  @@index([orgId])
+  @@map("integrations")
+}
+
+model Task {
+  id          String     @id @default(cuid())
+  agentId     String
+  orgId       String
+  type        String
+  status      TaskStatus @default(PENDING)
+  input       Json?
+  output      Json?
+  error       String?
+  scheduledAt DateTime?
+  completedAt DateTime?
+  createdAt   DateTime   @default(now())
+
+  agent        Agent        @relation(fields: [agentId], references: [id])
+  organization Organization @relation(fields: [orgId], references: [id])
+
+  @@index([agentId])
+  @@index([orgId])
+  @@map("tasks")
+}
+
+// ============================================================
+// PHASE 2 - VOICE MODELS
+// ============================================================
+
+model VoiceCall {
+  id                    String          @id @default(cuid())
+  orgId                 String
+  agentId               String
+  contactId             String?
+  unifiedConversationId String?
+  vapiCallId            String          @unique
+  direction             CallDirection
+  status                VoiceCallStatus @default(RINGING)
+  phoneFrom             String?
+  phoneTo               String?
+  duration              Int?
+  transcript            Json?
+  recordingUrl          String?
+  summary               String?
+  sentiment             Sentiment?
+  topics                String[]
+  toolsUsed             String[]
+  cost                  Float?
+  endedReason           String?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  organization        Organization         @relation(fields: [orgId], references: [id])
+  agent               Agent                @relation(fields: [agentId], references: [id])
+  contact             Contact?             @relation(fields: [contactId], references: [id])
+  unifiedConversation UnifiedConversation? @relation(fields: [unifiedConversationId], references: [id])
+
+  @@index([orgId])
+  @@index([agentId])
+  @@index([contactId])
+  @@index([unifiedConversationId])
+  @@map("voice_calls")
+}
+
+model PhoneNumber {
+  id           String        @id @default(cuid())
+  orgId        String
+  number       String        @unique
+  provider     PhoneProvider
+  providerId   String?
+  label        String?
+  capabilities String[]
+  country      String        @default("PT")
+  isActive     Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+
+  organization Organization @relation(fields: [orgId], references: [id])
+
+  @@index([orgId])
+  @@map("phone_numbers")
+}
+
+model PendingApproval {
+  id         String         @id @default(cuid())
+  orgId      String
+  agentId    String
+  contactId  String?
+  type       ApprovalType
+  status     ApprovalStatus @default(PENDING)
+  payload    Json
+  reason     String?
+  decidedBy  String?
+  decidedAt  DateTime?
+  expiresAt  DateTime
+  createdAt  DateTime       @default(now())
+
+  organization Organization @relation(fields: [orgId], references: [id])
+  agent        Agent        @relation(fields: [agentId], references: [id])
+  contact      Contact?     @relation(fields: [contactId], references: [id])
+
+  @@index([orgId])
+  @@index([agentId])
+  @@index([contactId])
+  @@map("pending_approvals")
+}
+
+// ============================================================
+// PHASE 3 - UNIFIED INBOX MODELS
+// ============================================================
+
+model Contact {
+  id             String       @id @default(cuid())
+  orgId          String
+  name           String?
+  email          String?
+  phone          String?
+  company        String?
+  type           ContactType  @default(LEAD)
+  leadScore      Int          @default(0)
+  tags           String[]
+  notes          String?
+  optInWhatsApp  Boolean      @default(false)
+  optInVoice     Boolean      @default(false)
+  optInEmail     Boolean      @default(false)
+  metadata       Json?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  deletedAt      DateTime?
+
+  organization          Organization           @relation(fields: [orgId], references: [id])
+  channelIdentities     ChannelIdentity[]
+  conversations         Conversation[]
+  voiceCalls            VoiceCall[]
+  pendingApprovals      PendingApproval[]
+  unifiedConversations  UnifiedConversation[]
+  whatsAppConversations WhatsAppConversation[]
+  campaignExecutions    CampaignExecution[]
+
+  @@index([orgId])
+  @@map("contacts")
+}
+
+model ChannelIdentity {
+  id         String   @id @default(cuid())
+  contactId  String
+  channel    Channel
+  identifier String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  contact Contact @relation(fields: [contactId], references: [id])
+
+  @@unique([contactId, channel, identifier])
+  @@index([contactId])
+  @@map("channel_identities")
+}
+
+model UnifiedConversation {
+  id                 String                    @id @default(cuid())
+  orgId              String
+  contactId          String
+  status             UnifiedConversationStatus @default(OPEN)
+  lastChannel        Channel?
+  lastMessageAt      DateTime?
+  lastMessagePreview String?
+  assignedTo         String?
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+
+  organization          Organization           @relation(fields: [orgId], references: [id])
+  contact               Contact                @relation(fields: [contactId], references: [id])
+  conversations         Conversation[]
+  voiceCalls            VoiceCall[]
+  whatsAppConversations WhatsAppConversation[]
+
+  @@index([orgId])
+  @@index([contactId])
+  @@map("unified_conversations")
+}
+
+model WhatsAppConversation {
+  id                    String   @id @default(cuid())
+  orgId                 String
+  waContactId           String
+  contactId             String?
+  unifiedConversationId String?
+  contactName           String?
+  contactPhone          String?
+  status                String?
+  lastMessageAt         DateTime?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  organization        Organization         @relation(fields: [orgId], references: [id])
+  contact             Contact?             @relation(fields: [contactId], references: [id])
+  unifiedConversation UnifiedConversation? @relation(fields: [unifiedConversationId], references: [id])
+
+  @@index([orgId])
+  @@index([contactId])
+  @@index([unifiedConversationId])
+  @@map("whatsapp_conversations")
+}
+
+// ============================================================
+// PHASE 4 - AUTONOMY MODELS
+// ============================================================
+
+model AgentGoal {
+  id              String     @id @default(cuid())
+  agentId         String
+  orgId           String
+  name            String
+  description     String?
+  metric          GoalMetric
+  target          Float
+  current         Float      @default(0)
+  status          GoalStatus @default(ACTIVE)
+  deadline        DateTime?
+  intervalMinutes Int        @default(60)
+  lastRunAt       DateTime?
+  recentActions   Json?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  agent        Agent        @relation(fields: [agentId], references: [id])
+  organization Organization @relation(fields: [orgId], references: [id])
+
+  @@index([agentId])
+  @@index([orgId])
+  @@map("agent_goals")
+}
+
+model OutboundCampaign {
+  id              String         @id @default(cuid())
+  orgId           String
+  name            String
+  description     String?
+  status          CampaignStatus @default(DRAFT)
+  audienceFilters Json?
+  totalContacts   Int            @default(0)
+  contactsReached Int            @default(0)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  organization Organization        @relation(fields: [orgId], references: [id])
+  steps        CampaignStep[]
+  executions   CampaignExecution[]
+
+  @@index([orgId])
+  @@map("outbound_campaigns")
+}
+
+model CampaignStep {
+  id               String           @id @default(cuid())
+  campaignId       String
+  order            Int
+  channel          CampaignChannel
+  subject          String?
+  template         String
+  delayHours       Int              @default(0)
+  triggerCondition TriggerCondition @default(ALWAYS)
+  requiresApproval Boolean          @default(false)
+
+  campaign       OutboundCampaign        @relation(fields: [campaignId], references: [id])
+  stepExecutions CampaignStepExecution[]
+
+  @@index([campaignId])
+  @@map("campaign_steps")
+}
+
+model CampaignExecution {
+  id          String                  @id @default(cuid())
+  campaignId  String
+  contactId   String
+  status      CampaignExecutionStatus @default(PENDING)
+  currentStep Int                     @default(0)
+  startedAt   DateTime?
+  completedAt DateTime?
+  createdAt   DateTime                @default(now())
+
+  campaign       OutboundCampaign        @relation(fields: [campaignId], references: [id])
+  contact        Contact                 @relation(fields: [contactId], references: [id])
+  stepExecutions CampaignStepExecution[]
+
+  @@index([campaignId])
+  @@index([contactId])
+  @@map("campaign_executions")
+}
+
+model CampaignStepExecution {
+  id          String              @id @default(cuid())
+  executionId String
+  stepId      String
+  status      StepExecutionStatus @default(PENDING)
+  sentAt      DateTime?
+  deliveredAt DateTime?
+  error       String?
+
+  execution CampaignExecution @relation(fields: [executionId], references: [id])
+  step      CampaignStep      @relation(fields: [stepId], references: [id])
+
+  @@index([executionId])
+  @@index([stepId])
+  @@map("campaign_step_executions")
+}
+
+// ============================================================
+// PHASE 5 - INTEGRATIONS MODELS
+// ============================================================
+
+model IntegrationSyncLog {
+  id               String        @id @default(cuid())
+  integrationId    String
+  direction        SyncDirection
+  entity           String
+  recordsProcessed Int           @default(0)
+  recordsFailed    Int           @default(0)
+  status           SyncStatus
+  error            String?
+  startedAt        DateTime
+  completedAt      DateTime?
+
+  integration Integration @relation(fields: [integrationId], references: [id])
+
+  @@index([integrationId])
+  @@map("integration_sync_logs")
+}

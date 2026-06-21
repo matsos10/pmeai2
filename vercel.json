@@ -1,0 +1,8 @@
+{
+  "crons": [
+    { "path": "/api/cron/voice/post-process", "schedule": "*/5 * * * *" },
+    { "path": "/api/cron/autonomy/goals", "schedule": "*/15 * * * *" },
+    { "path": "/api/cron/autonomy/campaigns", "schedule": "*/5 * * * *" },
+    { "path": "/api/cron/integrations/sync", "schedule": "*/30 * * * *" }
+  ]
+}
